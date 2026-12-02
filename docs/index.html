@@ -48,6 +48,14 @@
   .quick button { padding: 8px 14px; border-radius: 18px; border: 1px solid var(--border); background: var(--tab);
     color: var(--text); cursor: pointer; }
   .quick button:hover { border-color: var(--accent); }
+  .blank { position: absolute; left: 50%; top: 24px; transform: translateX(-50%); max-width: min(520px, 92%);
+    background: var(--bar); color: var(--text); border: 1px solid var(--border); border-radius: 12px; padding: 14px 16px;
+    box-shadow: 0 8px 30px rgba(0,0,0,.45); display: none; z-index: 5; }
+  .blank.show { display: block; }
+  .blank b { display: block; margin-bottom: 4px; }
+  .blank p { margin: 0 0 10px; color: var(--muted); }
+  .blank button { margin-right: 8px; padding: 6px 12px; border-radius: 8px; border: 1px solid var(--border);
+    background: var(--tab); color: var(--text); cursor: pointer; }
   #cfgwarn { display: none; padding: 8px 12px; background: #5a2a2a; color: #ffd6d6; }
 </style>
 </head>
@@ -111,6 +119,13 @@
     tab.frame = document.createElement('iframe');
     tab.frame.setAttribute('allow', 'fullscreen; clipboard-write');
     tab.frame.addEventListener('load', function () { if (tab.frame.src) updateUI(); });
+    tab.blank = document.createElement('div');
+    tab.blank.className = 'blank';
+    tab.blank.innerHTML = '<b>Seite bleibt leer</b><p>Die Seite blockiert vermutlich Proxys oder läuft nicht im Proxy (z. B. Discord, viele Login-Seiten).</p>' +
+      '<button class="o">Original in neuem Tab</button><button class="c">Schließen</button>';
+    tab.blank.querySelector('.o').addEventListener('click', function () { window.open(tab.hist[tab.idx], '_blank', 'noopener'); });
+    tab.blank.querySelector('.c').addEventListener('click', function () { tab.blank.classList.remove('show'); });
+    viewsEl.appendChild(tab.blank);
     tab.el = document.createElement('div');
     tab.el.className = 'tab';
     tab.el.innerHTML = '<span class="title"></span><button class="x" title="Schließen">✕</button>';
@@ -139,7 +154,7 @@
   function close(tab) {
     var i = tabs.indexOf(tab);
     tabs.splice(i, 1);
-    tab.el.remove(); tab.frame.remove(); tab.home.remove();
+    tab.el.remove(); tab.frame.remove(); tab.home.remove(); tab.blank.remove();
     if (!tabs.length) { newTab(); return; }
     if (current === tab) select(tabs[Math.min(i, tabs.length - 1)]);
   }
@@ -156,6 +171,7 @@
   }
 
   function load(tab, u) {
+    tab.blank.classList.remove('show');
     tab.frame.src = proxied(u);
     tab.expect = u;
     if (tab === current) select(tab);
@@ -178,6 +194,8 @@
     if (!d || d.__px !== 1 || typeof d.url !== 'string') return;
     var tab = tabs.filter(function (t) { return t.frame.contentWindow === e.source; })[0];
     if (!tab) return;
+    if (d.blank) { if (tab === current) tab.blank.classList.add('show'); return; }
+    tab.blank.classList.remove('show');
     if (d.title) tab.title = d.title;
     if (tab.hist[tab.idx] !== d.url) {
       tab.hist = tab.hist.slice(0, tab.idx + 1);

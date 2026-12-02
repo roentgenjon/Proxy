@@ -145,6 +145,23 @@ export const CLIENT_SCRIPT = `(function () {
     return o;
   };
 
+  // Blank page detection: tell the parent UI if nothing visible rendered
+  var failed = 0;
+  window.addEventListener('error', function (e) {
+    var t = e.target;
+    if (t && (t.tagName === 'SCRIPT' || t.tagName === 'LINK' || t.tagName === 'IMG')) failed++;
+  }, true);
+  function checkBlank() {
+    try {
+      if (window.parent === window) return;
+      var b = document.body;
+      var empty = !b || (!b.innerText.trim() && !document.querySelector('img,video,canvas,svg,iframe,input,button'));
+      if (empty) window.parent.postMessage({ __px: 1, blank: true, failed: failed, url: curTarget() }, '*');
+    } catch (e) {}
+  }
+  setTimeout(checkBlank, 6000);
+  setTimeout(checkBlank, 12000);
+
   // Report current page to the parent browser UI
   function report() {
     try {
