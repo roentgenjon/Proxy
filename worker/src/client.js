@@ -23,6 +23,10 @@ export const CLIENT_SCRIPT = `(function () {
       var s = String(u).trim();
       if (!s || SPECIAL.test(s)) return u;
       var abs = new URL(s, base || curTarget());
+      // Already resolved against the proxy origin (e.g. new Request('/x')): re-resolve against the real target
+      if (abs.origin === location.origin && abs.pathname !== '/p') {
+        abs = new URL(abs.pathname + abs.search + abs.hash, curTarget());
+      }
       if (abs.protocol !== 'http:' && abs.protocol !== 'https:') return u;
       if (abs.origin === location.origin && abs.pathname === '/p') return abs.href;
       return PREFIX + encodeURIComponent(abs.href);
@@ -72,12 +76,12 @@ export const CLIENT_SCRIPT = `(function () {
 
   // history
   ['pushState', 'replaceState'].forEach(function (name) {
-    var orig = history[name];
-    history[name] = function (state, title, url) {
+    var orig = History.prototype[name];
+    History.prototype[name] = function (state, title, url) {
       if (url !== undefined && url !== null && url !== '') {
-        return orig.call(history, state, title, px(url));
+        return orig.call(this, state, title, px(url));
       }
-      return orig.call(history, state, title, url);
+      return orig.call(this, state, title, url);
     };
   });
 
@@ -162,6 +166,39 @@ export const CLIENT_SCRIPT = `(function () {
   setTimeout(checkBlank, 6000);
   setTimeout(checkBlank, 12000);
 
+  // Fresh same-origin iframes (about:blank) get pristine natives; patch them when script reaches into them
+  function patchRealm(w) {
+    try {
+      if (!w || w === window || w.__pxRealm) return;
+      w.__pxRealm = 1;
+      ['pushState', 'replaceState'].forEach(function (n) {
+        var o = w.History.prototype[n];
+        w.History.prototype[n] = function (st, t, u) {
+          return o.call(this, st, t, (u === undefined || u === null || u === '') ? u : px(u));
+        };
+      });
+      var of = w.fetch;
+      w.fetch = function (input, init) {
+        try {
+          if (typeof input === 'string' || input instanceof URL) input = px(input);
+          else if (input && input.url) input = new w.Request(px(input.url), input);
+        } catch (e) {}
+        return of.call(this, input, init);
+      };
+      var xo = w.XMLHttpRequest.prototype.open;
+      w.XMLHttpRequest.prototype.open = function (m, u) {
+        var a = Array.prototype.slice.call(arguments); a[1] = px(u); return xo.apply(this, a);
+      };
+    } catch (e) {}
+  }
+  var cwDesc = Object.getOwnPropertyDescriptor(HTMLIFrameElement.prototype, 'contentWindow');
+  if (cwDesc && cwDesc.get) {
+    Object.defineProperty(HTMLIFrameElement.prototype, 'contentWindow', {
+      configurable: true, enumerable: cwDesc.enumerable,
+      get: function () { var w = cwDesc.get.call(this); try { patchRealm(w); } catch (e) {} return w; }
+    });
+  }
+
   // Report current page to the parent browser UI
   function report() {
     try {
@@ -170,9 +207,9 @@ export const CLIENT_SCRIPT = `(function () {
       }
     } catch (e) {}
   }
-  var origPush = history.pushState, origReplace = history.replaceState;
-  history.pushState = function () { var r = origPush.apply(history, arguments); report(); return r; };
-  history.replaceState = function () { var r = origReplace.apply(history, arguments); report(); return r; };
+  var origPush = History.prototype.pushState, origReplace = History.prototype.replaceState;
+  History.prototype.pushState = function () { var r = origPush.apply(this, arguments); report(); return r; };
+  History.prototype.replaceState = function () { var r = origReplace.apply(this, arguments); report(); return r; };
   window.addEventListener('popstate', report);
   document.addEventListener('DOMContentLoaded', report);
   window.addEventListener('load', report);

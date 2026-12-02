@@ -86,6 +86,12 @@ export default {
       const v = request.headers.get(h);
       if (v) headers.set(h, v);
     }
+    // App-specific headers (x-goog-*, x-youtube-*, ...) and compressed request bodies
+    const ce = request.headers.get('content-encoding');
+    if (ce) headers.set('content-encoding', ce);
+    for (const [k, v] of request.headers) {
+      if (k.startsWith('x-') && !k.startsWith('x-forwarded-') && k !== 'x-real-ip') headers.set(k, v);
+    }
     const origin = request.headers.get('origin');
     if (origin) headers.set('origin', target.origin);
     const refTarget = targetFromReferer(request);
