@@ -1,0 +1,7 @@
+name = "proxy-browser"
+main = "src/index.js"
+compatibility_date = "2025-06-01"
+
+[vars]
+# Origin of the GitHub Pages frontend (scheme + host, no path)
+ALLOWED_ORIGIN = "https://roentgenjon.github.io"

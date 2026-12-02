@@ -1,0 +1,219 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Proxy Browser</title>
+<style>
+  :root {
+    --bg: #0f1115; --bar: #171a21; --tab: #1d212a; --tab-active: #262b37;
+    --text: #e6e8ee; --muted: #8b93a7; --accent: #6c8cff; --border: #2a303c;
+  }
+  * { box-sizing: border-box; }
+  html, body { height: 100%; margin: 0; background: var(--bg); color: var(--text);
+    font: 14px/1.4 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  #app { display: flex; flex-direction: column; height: 100%; }
+  #tabs { display: flex; align-items: flex-end; gap: 2px; padding: 6px 8px 0; background: var(--bar);
+    overflow-x: auto; scrollbar-width: none; }
+  .tab { display: flex; align-items: center; gap: 8px; min-width: 120px; max-width: 220px; padding: 7px 10px;
+    background: var(--tab); border: 1px solid var(--border); border-bottom: none; border-radius: 8px 8px 0 0;
+    cursor: pointer; color: var(--muted); user-select: none; }
+  .tab.active { background: var(--tab-active); color: var(--text); }
+  .tab .title { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .tab .x { border: 0; background: none; color: inherit; cursor: pointer; border-radius: 4px; padding: 0 4px; font-size: 14px; }
+  .tab .x:hover { background: rgba(255,255,255,.12); }
+  #newtab { border: 0; background: none; color: var(--muted); font-size: 20px; cursor: pointer; padding: 4px 10px; }
+  #newtab:hover { color: var(--text); }
+  #toolbar { display: flex; gap: 6px; padding: 8px; background: var(--tab-active); border-bottom: 1px solid var(--border); }
+  .btn { width: 34px; height: 34px; border: 0; border-radius: 8px; background: transparent; color: var(--text);
+    cursor: pointer; font-size: 16px; }
+  .btn:hover:not(:disabled) { background: rgba(255,255,255,.1); }
+  .btn:disabled { opacity: .35; cursor: default; }
+  #url { flex: 1; height: 34px; padding: 0 14px; border-radius: 17px; border: 1px solid var(--border);
+    background: var(--bg); color: var(--text); font: inherit; outline: none; }
+  #url:focus { border-color: var(--accent); box-shadow: 0 0 0 2px rgba(108,140,255,.25); }
+  #views { position: relative; flex: 1; background: #fff; }
+  iframe { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; background: #fff; display: none; }
+  iframe.active { display: block; }
+  .home { position: absolute; inset: 0; display: none; flex-direction: column; align-items: center; justify-content: center;
+    gap: 18px; background: var(--bg); padding: 16px; }
+  .home.active { display: flex; }
+  .home h1 { font-size: 34px; margin: 0; font-weight: 650; letter-spacing: -.5px; }
+  .home p { color: var(--muted); margin: 0; }
+  .home form { width: min(560px, 100%); }
+  .home input { width: 100%; height: 48px; padding: 0 20px; border-radius: 24px; border: 1px solid var(--border);
+    background: var(--bar); color: var(--text); font: inherit; font-size: 16px; outline: none; }
+  .home input:focus { border-color: var(--accent); }
+  .quick { display: flex; gap: 10px; flex-wrap: wrap; justify-content: center; }
+  .quick button { padding: 8px 14px; border-radius: 18px; border: 1px solid var(--border); background: var(--tab);
+    color: var(--text); cursor: pointer; }
+  .quick button:hover { border-color: var(--accent); }
+  #cfgwarn { display: none; padding: 8px 12px; background: #5a2a2a; color: #ffd6d6; }
+</style>
+</head>
+<body>
+<div id="app">
+  <div id="cfgwarn">WORKER_URL fehlt in config.js</div>
+  <div id="tabs"><button id="newtab" title="Neuer Tab">+</button></div>
+  <div id="toolbar">
+    <button class="btn" id="back" title="Zurück" disabled>←</button>
+    <button class="btn" id="fwd" title="Vor" disabled>→</button>
+    <button class="btn" id="reload" title="Neu laden">⟳</button>
+    <button class="btn" id="home" title="Startseite">⌂</button>
+    <input id="url" type="text" spellcheck="false" autocomplete="off" placeholder="URL eingeben oder suchen">
+  </div>
+  <div id="views"></div>
+</div>
+
+<script src="config.js"></script>
+<script>
+(function () {
+  var WORKER = (window.WORKER_URL || '').replace(/\/+$/, '');
+  if (!WORKER) document.getElementById('cfgwarn').style.display = 'block';
+
+  var tabsEl = document.getElementById('tabs');
+  var viewsEl = document.getElementById('views');
+  var urlEl = document.getElementById('url');
+  var backBtn = document.getElementById('back');
+  var fwdBtn = document.getElementById('fwd');
+  var tabs = [];
+  var current = null;
+  var nextId = 1;
+
+  function proxied(u) { return WORKER + '/p?url=' + encodeURIComponent(u); }
+
+  // Input -> URL. No scheme / no dot => Google search.
+  function normalize(input) {
+    var s = input.trim();
+    if (!s) return '';
+    if (/^[a-z][a-z0-9+.-]*:\/\//i.test(s)) return s;
+    if (!/\s/.test(s) && (/^localhost(:\d+)?(\/|$)/i.test(s) || /^[^\s\/]+\.[a-z]{2,}(:\d+)?([\/?#].*)?$/i.test(s) ||
+        /^\d{1,3}(\.\d{1,3}){3}(:\d+)?([\/?#].*)?$/.test(s))) return 'https://' + s;
+    return 'https://www.google.com/search?q=' + encodeURIComponent(s);
+  }
+
+  function newTab(url) {
+    var tab = { id: nextId++, hist: [], idx: -1, title: 'Neuer Tab', pendingNav: false };
+    tab.home = document.createElement('div');
+    tab.home.className = 'home';
+    tab.home.innerHTML = '<h1>Proxy Browser</h1><p>Suche oder URL eingeben</p>' +
+      '<form><input placeholder="Suchen oder URL eingeben" autofocus></form>' +
+      '<div class="quick"><button data-u="https://example.com">example.com</button>' +
+      '<button data-u="https://en.wikipedia.org">Wikipedia</button>' +
+      '<button data-u="https://duckduckgo.com">DuckDuckGo</button></div>';
+    tab.home.querySelector('form').addEventListener('submit', function (e) {
+      e.preventDefault();
+      go(tab, tab.home.querySelector('input').value);
+    });
+    Array.prototype.forEach.call(tab.home.querySelectorAll('.quick button'), function (b) {
+      b.addEventListener('click', function () { go(tab, b.dataset.u); });
+    });
+    tab.frame = document.createElement('iframe');
+    tab.frame.setAttribute('allow', 'fullscreen; clipboard-write');
+    tab.frame.addEventListener('load', function () { if (tab.frame.src) updateUI(); });
+    tab.el = document.createElement('div');
+    tab.el.className = 'tab';
+    tab.el.innerHTML = '<span class="title"></span><button class="x" title="Schließen">✕</button>';
+    tab.el.addEventListener('click', function () { select(tab); });
+    tab.el.querySelector('.x').addEventListener('click', function (e) { e.stopPropagation(); close(tab); });
+    tabsEl.insertBefore(tab.el, document.getElementById('newtab'));
+    viewsEl.appendChild(tab.home);
+    viewsEl.appendChild(tab.frame);
+    tabs.push(tab);
+    select(tab);
+    if (url) go(tab, url); else { urlEl.value = ''; urlEl.focus(); }
+    return tab;
+  }
+
+  function select(tab) {
+    current = tab;
+    tabs.forEach(function (t) {
+      var on = t === tab;
+      t.el.classList.toggle('active', on);
+      t.frame.classList.toggle('active', on && t.idx >= 0);
+      t.home.classList.toggle('active', on && t.idx < 0);
+    });
+    updateUI();
+  }
+
+  function close(tab) {
+    var i = tabs.indexOf(tab);
+    tabs.splice(i, 1);
+    tab.el.remove(); tab.frame.remove(); tab.home.remove();
+    if (!tabs.length) { newTab(); return; }
+    if (current === tab) select(tabs[Math.min(i, tabs.length - 1)]);
+  }
+
+  function updateUI() {
+    if (!current) return;
+    var t = current;
+    urlEl.value = t.idx >= 0 ? t.hist[t.idx] : '';
+    backBtn.disabled = t.idx <= 0;
+    fwdBtn.disabled = t.idx >= t.hist.length - 1;
+    t.el.querySelector('.title').textContent = t.title || 'Neuer Tab';
+    t.el.title = t.title || '';
+    document.title = (t.idx >= 0 && t.title ? t.title + ' – ' : '') + 'Proxy Browser';
+  }
+
+  function load(tab, u) {
+    tab.frame.src = proxied(u);
+    tab.expect = u;
+    if (tab === current) select(tab);
+  }
+
+  // Navigate to input in tab, adding a history entry
+  function go(tab, input) {
+    var u = normalize(input);
+    if (!u) return;
+    if (!WORKER) { alert('WORKER_URL fehlt in config.js'); return; }
+    tab.hist = tab.hist.slice(0, tab.idx + 1);
+    tab.hist.push(u); tab.idx = tab.hist.length - 1;
+    tab.title = u;
+    load(tab, u);
+  }
+
+  // Pages inside the iframe report their real URL (injected client script)
+  window.addEventListener('message', function (e) {
+    var d = e.data;
+    if (!d || d.__px !== 1 || typeof d.url !== 'string') return;
+    var tab = tabs.filter(function (t) { return t.frame.contentWindow === e.source; })[0];
+    if (!tab) return;
+    if (d.title) tab.title = d.title;
+    if (tab.hist[tab.idx] !== d.url) {
+      tab.hist = tab.hist.slice(0, tab.idx + 1);
+      tab.hist.push(d.url); tab.idx = tab.hist.length - 1;
+    }
+    if (tab === current) updateUI(); else tab.el.querySelector('.title').textContent = tab.title;
+  });
+
+  document.getElementById('newtab').addEventListener('click', function () { newTab(); });
+  document.getElementById('back').addEventListener('click', function () {
+    if (current.idx > 0) { current.idx--; load(current, current.hist[current.idx]); }
+  });
+  document.getElementById('fwd').addEventListener('click', function () {
+    if (current.idx < current.hist.length - 1) { current.idx++; load(current, current.hist[current.idx]); }
+  });
+  document.getElementById('reload').addEventListener('click', function () {
+    if (current.idx >= 0) load(current, current.hist[current.idx]);
+  });
+  document.getElementById('home').addEventListener('click', function () {
+    current.idx = -1; current.hist = []; current.title = 'Neuer Tab';
+    current.frame.removeAttribute('src');
+    current.frame.src = 'about:blank';
+    select(current);
+    var i = current.home.querySelector('input'); i.value = ''; i.focus();
+  });
+  urlEl.addEventListener('keydown', function (e) {
+    if (e.key === 'Enter') { go(current, urlEl.value); urlEl.blur(); }
+  });
+  urlEl.addEventListener('focus', function () { urlEl.select(); });
+  document.addEventListener('keydown', function (e) {
+    if ((e.ctrlKey || e.metaKey) && e.key === 'l') { e.preventDefault(); urlEl.focus(); }
+    if ((e.ctrlKey || e.metaKey) && e.key === 't') { e.preventDefault(); newTab(); }
+  });
+
+  newTab();
+})();
+</script>
+</body>
+</html>
