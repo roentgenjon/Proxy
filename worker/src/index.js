@@ -2,6 +2,7 @@ import { CLIENT_SCRIPT } from './client.js';
 
 const RATE_LIMIT = 240; // requests per window per IP
 const RATE_WINDOW_MS = 60_000;
+const MAX_JS_REWRITE = 20_000_000; // bytes; larger scripts are passed through untouched
 const hits = new Map(); // ip -> { count, reset }
 
 const STRIP_RESPONSE_HEADERS = [
@@ -135,6 +136,19 @@ export default {
       rh.delete('last-modified');
       const res = new Response(upstream.body, { status: upstream.status, statusText: upstream.statusText, headers: rh });
       response = rewriteHtml(res, target, proxyOrigin);
+    } else if (/javascript|ecmascript/.test(ctype)) {
+      const len = parseInt(upstream.headers.get('content-length') || '0', 10);
+      if (len > MAX_JS_REWRITE) {
+        response = new Response(upstream.body, { status: upstream.status, statusText: upstream.statusText, headers: rh });
+      } else {
+        const code = await upstream.text();
+        rh.delete('content-length');
+        rh.delete('content-encoding');
+        rh.delete('etag');
+        response = new Response(code.length > MAX_JS_REWRITE ? code : rewriteJs(code), {
+          status: upstream.status, statusText: upstream.statusText, headers: rh,
+        });
+      }
     } else if (ctype.includes('text/css')) {
       const css = await upstream.text();
       rh.delete('content-length');
@@ -318,6 +332,21 @@ function rewriteCss(css, base, proxyOrigin) {
     .replace(/@import\s+(["'])([^"']+)\1/gi, (m, q, u) => `@import ${q}${rewriteUrl(u, baseUrl, proxyOrigin)}${q}`);
 }
 
+// Point `location` accesses at the client-side shim (window.__pxL) so JS navigation stays inside the proxy.
+const LOC_RE = /(^|[^\w$.'"`\\\/])((?:(?:window|self|document|top|parent|globalThis)\s*\.\s*)?location)(?![\w$]|\s*[:(]|\s*=>)/g;
+const ALIAS_LOC_RE = /(?<![\w$.])((?:[\w$]+\.)*[\w$]+)\.location(?![\w$]|\s*[:(]|\s*=>)/g;
+function rewriteJs(code) {
+  if (!code.includes('location')) return code;
+  return code
+    .replace(LOC_RE, (m, pre, loc, offset, str) => {
+      const before = str.slice(Math.max(0, offset - 9), offset + pre.length);
+      if (/(?:var|let|const|function)\s$/.test(before)) return m;
+      return pre + '__pxL';
+    })
+    // aliases of window/document: a.b.location -> __pxW(a.b).location
+    .replace(ALIAS_LOC_RE, (m, chain) => `__pxW(${chain}).location`);
+}
+
 function rewriteMetaRefresh(content, base, proxyOrigin) {
   const m = content.match(/^(\s*[\d.]*\s*[;,]?\s*url\s*=\s*)(['"]?)(.*?)\2\s*$/i);
   if (!m) return content;
@@ -373,6 +402,7 @@ function rewriteHtml(response, target, proxyOrigin) {
   };
 
   const styleBuf = { text: '' };
+  const jsBuf = { text: '', on: false };
 
   return new HTMLRewriter()
     .on('head', { element(el) { if (!injected) el.prepend(scriptTag(), { html: true }); } })
@@ -418,6 +448,23 @@ function rewriteHtml(response, target, proxyOrigin) {
       element(el) {
         const v = decodeEntities(el.getAttribute('style'));
         if (v && v.includes('url(') ) el.setAttribute('style', rewriteCss(v, base, proxyOrigin));
+      },
+    })
+    .on('script:not([src])', {
+      element(el) {
+        const t = (el.getAttribute('type') || '').toLowerCase();
+        jsBuf.on = t === '' || t === 'module' || /javascript|ecmascript/.test(t);
+        jsBuf.text = '';
+      },
+      text(chunk) {
+        if (!jsBuf.on) return;
+        jsBuf.text += chunk.text;
+        if (chunk.lastInTextNode) {
+          chunk.replace(rewriteJs(jsBuf.text).replace(/<\/script/gi, '<\\/script'), { html: true });
+          jsBuf.text = '';
+        } else {
+          chunk.remove();
+        }
       },
     })
     .on('style', {

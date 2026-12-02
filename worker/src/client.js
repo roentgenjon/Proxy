@@ -4,7 +4,17 @@ export const CLIENT_SCRIPT = `(function () {
   if (window.__proxyInjected) return;
   window.__proxyInjected = true;
   var PREFIX = location.origin + '/p?url=';
-  var target = window.__PROXY_TARGET__;
+  var injectedTarget = window.__PROXY_TARGET__;
+  var realLoc = window.location;
+  // Current real target URL: from the proxy URL if present (survives pushState), else injected value
+  function curTarget() {
+    try {
+      var u = new URLSearchParams(realLoc.search).get('url');
+      if (u) { var t = new URL(u); t.hash = realLoc.hash; return t.href; }
+    } catch (e) {}
+    try { var f = new URL(injectedTarget); f.hash = realLoc.hash; return f.href; } catch (e) {}
+    return injectedTarget;
+  }
   var SPECIAL = /^(data:|blob:|javascript:|about:|mailto:|tel:|#)/i;
 
   function px(u, base) {
@@ -12,7 +22,7 @@ export const CLIENT_SCRIPT = `(function () {
       if (u === null || u === undefined) return u;
       var s = String(u).trim();
       if (!s || SPECIAL.test(s)) return u;
-      var abs = new URL(s, base || target);
+      var abs = new URL(s, base || curTarget());
       if (abs.protocol !== 'http:' && abs.protocol !== 'https:') return u;
       if (abs.origin === location.origin && abs.pathname === '/p') return abs.href;
       return PREFIX + encodeURIComponent(abs.href);
@@ -65,12 +75,7 @@ export const CLIENT_SCRIPT = `(function () {
     var orig = history[name];
     history[name] = function (state, title, url) {
       if (url !== undefined && url !== null && url !== '') {
-        var p = px(url);
-        try {
-          var abs = new URL(String(url), target);
-          if (/^https?:$/.test(abs.protocol)) target = abs.href;
-        } catch (e) {}
-        return orig.call(history, state, title, p);
+        return orig.call(history, state, title, px(url));
       }
       return orig.call(history, state, title, url);
     };
@@ -91,11 +96,60 @@ export const CLIENT_SCRIPT = `(function () {
    ['HTMLMediaElement', 'src'], ['HTMLFormElement', 'action'], ['HTMLEmbedElement', 'src']
   ].forEach(function (p) { patchProp(window[p[0]] && window[p[0]].prototype, p[1]); });
 
+  // Location shim: JS sources are rewritten so that location refers to window.__pxL
+  var shim = {};
+  function tu() { return new URL(curTarget()); }
+  function nav(u, replace) {
+    var p = px(u);
+    if (replace) realLoc.replace(p); else realLoc.assign(p);
+  }
+  ['protocol', 'host', 'hostname', 'port', 'origin', 'pathname', 'search'].forEach(function (k) {
+    Object.defineProperty(shim, k, {
+      enumerable: true,
+      get: function () { return tu()[k]; },
+      set: function (v) { if (k === 'origin') return; var u = tu(); u[k] = v; nav(u.href); }
+    });
+  });
+  Object.defineProperty(shim, 'href', {
+    enumerable: true,
+    get: function () { return curTarget(); },
+    set: function (v) { nav(v); }
+  });
+  Object.defineProperty(shim, 'hash', {
+    enumerable: true,
+    get: function () { return realLoc.hash; },
+    set: function (v) { realLoc.hash = v; }
+  });
+  shim.assign = function (u) { nav(u); };
+  shim.replace = function (u) { nav(u, true); };
+  shim.reload = function () { realLoc.reload(); };
+  shim.toString = function () { return curTarget(); };
+  shim.valueOf = shim.toString;
+  Object.defineProperty(shim, 'ancestorOrigins', { get: function () { return realLoc.ancestorOrigins; } });
+  Object.defineProperty(window, '__pxL', {
+    configurable: true,
+    get: function () { return shim; },
+    set: function (v) { nav(v); }
+  });
+
+  // For code like w.location.href = x where w is an alias of window/document/top
+  var holder = {};
+  Object.defineProperty(holder, 'location', {
+    get: function () { return shim; },
+    set: function (v) { nav(v); }
+  });
+  window.__pxW = function (o) {
+    try {
+      if (o === window || o === document || o === window.top || o === window.parent || o === window.self) return holder;
+    } catch (e) {}
+    return o;
+  };
+
   // Report current page to the parent browser UI
   function report() {
     try {
       if (window.parent !== window) {
-        window.parent.postMessage({ __px: 1, url: target, title: document.title || '' }, '*');
+        window.parent.postMessage({ __px: 1, url: curTarget(), title: document.title || '' }, '*');
       }
     } catch (e) {}
   }
