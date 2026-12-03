@@ -170,9 +170,22 @@
     document.title = (t.idx >= 0 && t.title ? t.title + ' – ' : '') + 'Proxy Browser';
   }
 
+  // YouTube videos play in the official embed player (streams cannot go through the proxy)
+  function embedUrl(u) {
+    try {
+      var x = new URL(u), h = x.hostname.replace(/^www\./, '').replace(/^m\./, ''), id = null;
+      if (h === 'youtube.com' && x.pathname === '/watch') id = x.searchParams.get('v');
+      else if (h === 'youtube.com' && x.pathname.indexOf('/shorts/') === 0) id = x.pathname.split('/')[2];
+      else if (h === 'youtu.be') id = x.pathname.slice(1);
+      if (!id || !/^[\w-]{6,20}$/.test(id)) return null;
+      var t = x.searchParams.get('t');
+      return 'https://www.youtube-nocookie.com/embed/' + id + '?autoplay=1&rel=0' + (t && /^\d+s?$/.test(t) ? '&start=' + parseInt(t, 10) : '');
+    } catch (e) { return null; }
+  }
+
   function load(tab, u) {
     tab.blank.classList.remove('show');
-    tab.frame.src = proxied(u);
+    tab.frame.src = embedUrl(u) || proxied(u);
     tab.expect = u;
     if (tab === current) select(tab);
   }
@@ -191,9 +204,11 @@
   // Pages inside the iframe report their real URL (injected client script)
   window.addEventListener('message', function (e) {
     var d = e.data;
-    if (!d || d.__px !== 1 || typeof d.url !== 'string') return;
+    if (!d || d.__px !== 1) return;
     var tab = tabs.filter(function (t) { return t.frame.contentWindow === e.source; })[0];
     if (!tab) return;
+    if (d.nav && typeof d.nav === 'string') { go(tab, d.nav); return; }
+    if (typeof d.url !== 'string' && !d.nav) return;
     if (d.blank) { if (tab === current) tab.blank.classList.add('show'); return; }
     tab.blank.classList.remove('show');
     if (d.title) tab.title = d.title;

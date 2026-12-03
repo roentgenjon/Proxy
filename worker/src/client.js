@@ -199,6 +199,30 @@ export const CLIENT_SCRIPT = `(function () {
     });
   }
 
+  // YouTube videos cannot be streamed through the proxy; ask the parent UI to open the official embed player
+  function watchUrl(href) {
+    try {
+      var u = new URL(href, realLoc.href);
+      if (u.origin === location.origin && u.pathname === '/p') u = new URL(u.searchParams.get('url'));
+      var h = u.hostname;
+      var yt = h === 'youtube.com' || h.slice(-12) === '.youtube.com';
+      if (yt && ((u.pathname === '/watch' && u.searchParams.get('v')) || u.pathname.indexOf('/shorts/') === 0)) return u.href;
+      if (h === 'youtu.be' && u.pathname.length > 1) return u.href;
+    } catch (e) {}
+    return null;
+  }
+  document.addEventListener('click', function (e) {
+    try {
+      if (e.defaultPrevented || e.button || window.parent === window) return;
+      var a = e.target && e.target.closest && e.target.closest('a[href]');
+      if (!a) return;
+      var w = watchUrl(a.getAttribute('href'));
+      if (!w) return;
+      e.preventDefault(); e.stopPropagation();
+      window.parent.postMessage({ __px: 1, nav: w }, '*');
+    } catch (err) {}
+  }, true);
+
   // Report current page to the parent browser UI
   function report() {
     try {
