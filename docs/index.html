@@ -117,7 +117,9 @@
       b.addEventListener('click', function () { go(tab, b.dataset.u); });
     });
     tab.frame = document.createElement('iframe');
-    tab.frame.setAttribute('allow', 'fullscreen; clipboard-write');
+    tab.frame.setAttribute('allow', 'autoplay; encrypted-media; picture-in-picture; fullscreen; clipboard-write; web-share; accelerometer; gyroscope');
+    tab.frame.setAttribute('allowfullscreen', '');
+    tab.frame.setAttribute('referrerpolicy', 'strict-origin-when-cross-origin');
     tab.frame.addEventListener('load', function () { if (tab.frame.src) updateUI(); });
     tab.blank = document.createElement('div');
     tab.blank.className = 'blank';
