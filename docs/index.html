@@ -56,6 +56,10 @@
   .blank p { margin: 0 0 10px; color: var(--muted); }
   .blank button { margin-right: 8px; padding: 6px 12px; border-radius: 8px; border: 1px solid var(--border);
     background: var(--tab); color: var(--text); cursor: pointer; }
+  .vbar { position: absolute; right: 12px; bottom: 12px; display: none; gap: 8px; z-index: 6; }
+  .vbar.show { display: flex; }
+  .vbar button { padding: 8px 12px; border-radius: 18px; border: 1px solid var(--border); background: rgba(23,26,33,.92);
+    color: var(--text); cursor: pointer; font: inherit; }
   #cfgwarn { display: none; padding: 8px 12px; background: #5a2a2a; color: #ffd6d6; }
 </style>
 </head>
@@ -128,6 +132,15 @@
     tab.blank.querySelector('.o').addEventListener('click', function () { window.open(tab.hist[tab.idx], '_blank', 'noopener'); });
     tab.blank.querySelector('.c').addEventListener('click', function () { tab.blank.classList.remove('show'); });
     viewsEl.appendChild(tab.blank);
+    tab.vbar = document.createElement('div');
+    tab.vbar.className = 'vbar';
+    tab.vbar.innerHTML = '<button class="alt">Anderer Player</button><button class="yt">Auf YouTube öffnen</button>';
+    tab.vbar.querySelector('.alt').addEventListener('click', function () {
+      tab.alt = !tab.alt;
+      tab.frame.src = embedUrl(tab.hist[tab.idx], tab.alt) || tab.frame.src;
+    });
+    tab.vbar.querySelector('.yt').addEventListener('click', function () { window.open(tab.hist[tab.idx], '_blank', 'noopener'); });
+    viewsEl.appendChild(tab.vbar);
     tab.el = document.createElement('div');
     tab.el.className = 'tab';
     tab.el.innerHTML = '<span class="title"></span><button class="x" title="Schließen">✕</button>';
@@ -149,6 +162,7 @@
       t.el.classList.toggle('active', on);
       t.frame.classList.toggle('active', on && t.idx >= 0);
       t.home.classList.toggle('active', on && t.idx < 0);
+      if (!on) t.vbar.style.display = 'none'; else t.vbar.style.display = '';
     });
     updateUI();
   }
@@ -156,7 +170,7 @@
   function close(tab) {
     var i = tabs.indexOf(tab);
     tabs.splice(i, 1);
-    tab.el.remove(); tab.frame.remove(); tab.home.remove(); tab.blank.remove();
+    tab.el.remove(); tab.frame.remove(); tab.home.remove(); tab.blank.remove(); tab.vbar.remove();
     if (!tabs.length) { newTab(); return; }
     if (current === tab) select(tabs[Math.min(i, tabs.length - 1)]);
   }
@@ -173,7 +187,7 @@
   }
 
   // YouTube videos play in the official embed player (streams cannot go through the proxy)
-  function embedUrl(u) {
+  function embedUrl(u, alt) {
     try {
       var x = new URL(u), h = x.hostname.replace(/^www\./, '').replace(/^m\./, ''), id = null;
       if (h === 'youtube.com' && x.pathname === '/watch') id = x.searchParams.get('v');
@@ -181,13 +195,15 @@
       else if (h === 'youtu.be') id = x.pathname.slice(1);
       if (!id || !/^[\w-]{6,20}$/.test(id)) return null;
       var t = x.searchParams.get('t');
-      return 'https://www.youtube-nocookie.com/embed/' + id + '?autoplay=1&rel=0' + (t && /^\d+s?$/.test(t) ? '&start=' + parseInt(t, 10) : '');
+      return 'https://' + (alt ? 'www.youtube.com' : 'www.youtube-nocookie.com') + '/embed/' + id + '?autoplay=1&rel=0' + (t && /^\d+s?$/.test(t) ? '&start=' + parseInt(t, 10) : '');
     } catch (e) { return null; }
   }
 
   function load(tab, u) {
     tab.blank.classList.remove('show');
-    tab.frame.src = embedUrl(u) || proxied(u);
+    var emb = embedUrl(u, tab.alt);
+    tab.frame.src = emb || proxied(u);
+    tab.vbar.classList.toggle('show', !!emb);
     tab.expect = u;
     if (tab === current) select(tab);
   }
@@ -233,6 +249,7 @@
   });
   document.getElementById('home').addEventListener('click', function () {
     current.idx = -1; current.hist = []; current.title = 'Neuer Tab';
+    current.vbar.classList.remove('show');
     current.frame.removeAttribute('src');
     current.frame.src = 'about:blank';
     select(current);
