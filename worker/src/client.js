@@ -37,15 +37,37 @@ export const CLIENT_SCRIPT = `(function () {
   // fetch
   var origFetch = window.fetch;
   if (origFetch) {
+    var isStream = function (b) { return typeof ReadableStream !== 'undefined' && b instanceof ReadableStream; };
     window.fetch = function (input, init) {
+      var self = this;
       try {
         if (typeof input === 'string' || input instanceof URL) {
           input = px(input);
         } else if (input && input.url) {
-          input = new Request(px(input.url), input);
+          var url = px(input.url);
+          // Request objects with a (possibly streamed) body: buffer it, streaming uploads are not reliable
+          if (input.body && !input.bodyUsed) {
+            var req = input;
+            return req.arrayBuffer().then(function (buf) {
+              var i2 = { method: req.method, headers: req.headers, body: buf, credentials: req.credentials,
+                         mode: req.mode === 'navigate' ? undefined : req.mode, cache: req.cache, redirect: req.redirect,
+                         referrerPolicy: req.referrerPolicy, signal: req.signal };
+              if (init) for (var k in init) if (k !== 'duplex') i2[k] = init[k];
+              return origFetch.call(self, url, i2);
+            });
+          }
+          input = new Request(url, input);
         }
       } catch (e) {}
-      return origFetch.call(this, input, init);
+      if (init && isStream(init.body)) {
+        return new Response(init.body).arrayBuffer().then(function (buf) {
+          var i3 = {};
+          for (var k in init) if (k !== 'duplex') i3[k] = init[k];
+          i3.body = buf;
+          return origFetch.call(self, input, i3);
+        });
+      }
+      return origFetch.call(self, input, init);
     };
   }
 
