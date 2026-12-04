@@ -92,7 +92,7 @@
   var current = null;
   var nextId = 1;
 
-  function proxied(u) { return WORKER + '/p?url=' + encodeURIComponent(u); }
+  function proxied(u) { return WORKER + '/p?url=' + u.replace(/[%&#+]/g, function (c) { return '%' + c.charCodeAt(0).toString(16).toUpperCase(); }); }
 
   // Input -> URL. No scheme / no dot => Google search.
   function normalize(input) {

@@ -24,12 +24,13 @@ export const CLIENT_SCRIPT = `(function () {
       if (!s || SPECIAL.test(s)) return u;
       var abs = new URL(s, base || curTarget());
       // Already resolved against the proxy origin (e.g. new Request('/x')): re-resolve against the real target
-      if (abs.origin === location.origin && abs.pathname !== '/p') {
+      if (abs.origin === location.origin && abs.pathname !== '/p' && abs.pathname.indexOf('/s/') !== 0) {
         abs = new URL(abs.pathname + abs.search + abs.hash, curTarget());
       }
       if (abs.protocol !== 'http:' && abs.protocol !== 'https:') return u;
-      if (abs.origin === location.origin && abs.pathname === '/p') return abs.href;
-      return PREFIX + encodeURIComponent(abs.href);
+      if (abs.origin === location.origin && (abs.pathname === '/p' || abs.pathname.indexOf('/s/') === 0)) return abs.href;
+      if (abs.pathname.indexOf('/_/js/') >= 0 || abs.pathname.indexOf('/_/ss/') >= 0) return location.origin + '/s/' + abs.href;
+      return PREFIX + abs.href.split('%').join('%25').split('&').join('%26').split('#').join('%23').split('+').join('%2B');
     } catch (e) { return u; }
   }
   window.__px = px;
