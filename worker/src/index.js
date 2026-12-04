@@ -40,13 +40,8 @@ export default {
       }), request, allowed);
     }
 
-    // Path style (/s/https://host/path?query) is used for Google module scripts that validate the URL *path*
-    const pathStyle = url.pathname.startsWith('/s/')
-      ? url.pathname.slice(3).replace(/^(https?):\/+/, '$1://') + url.search
-      : null;
-
     // Anything that is not /p: try to recover via Referer (JS that escaped the client rewriting)
-    if (url.pathname !== '/p' && !pathStyle) {
+    if (url.pathname !== '/p') {
       const ref = targetFromReferer(request);
       if (ref) {
         const t = new URL(url.pathname + url.search, ref);
@@ -64,9 +59,7 @@ export default {
     let target;
     try {
       const purl = url.searchParams.get('__purl');
-      if (pathStyle) {
-        target = new URL(pathStyle);
-      } else if (purl !== null) {
+      if (purl !== null) {
         target = new URL(purl);
         const sp = new URLSearchParams();
         for (const [k, v] of url.searchParams) if (k !== '__purl') sp.append(k, v);
@@ -179,18 +172,8 @@ export default {
 
 /* ---------------- helpers ---------------- */
 
-// Only escape characters that would break the query string, keep / = ? : readable.
-// (Some sites validate script URLs, e.g. YouTube requires "/_/js/" and "/k=" to appear unescaped.)
-function encodeTarget(u) {
-  return u.replace(/[%&#+]/g, (c) => '%' + c.charCodeAt(0).toString(16).toUpperCase().padStart(2, '0'));
-}
-
 function proxyUrl(proxyOrigin, abs) {
-  try {
-    const p = new URL(abs).pathname;
-    if (p.includes('/_/js/') || p.includes('/_/ss/')) return `${proxyOrigin}/s/${abs}`;
-  } catch { /* fall through */ }
-  return `${proxyOrigin}/p?url=${encodeTarget(abs)}`;
+  return `${proxyOrigin}/p?url=${encodeURIComponent(abs)}`;
 }
 
 function targetFromReferer(request) {
@@ -323,7 +306,7 @@ function rewriteUrl(value, base, proxyOrigin) {
   try {
     const abs = new URL(v, base);
     if (abs.protocol !== 'http:' && abs.protocol !== 'https:') return value;
-    if (abs.origin === proxyOrigin && (abs.pathname === '/p' || abs.pathname.startsWith('/s/'))) return abs.href;
+    if (abs.origin === proxyOrigin && abs.pathname === '/p') return abs.href;
     return proxyUrl(proxyOrigin, abs.href);
   } catch {
     return value;

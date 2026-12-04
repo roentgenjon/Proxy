@@ -3,7 +3,6 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="referrer" content="strict-origin-when-cross-origin">
 <title>Proxy Browser</title>
 <style>
   :root {
@@ -57,7 +56,7 @@
   .blank p { margin: 0 0 10px; color: var(--muted); }
   .blank button { margin-right: 8px; padding: 6px 12px; border-radius: 8px; border: 1px solid var(--border);
     background: var(--tab); color: var(--text); cursor: pointer; }
-  .vbar { position: absolute; right: 12px; top: 12px; display: none; gap: 8px; z-index: 6; }
+  .vbar { position: absolute; right: 12px; bottom: 12px; display: none; gap: 8px; z-index: 6; }
   .vbar.show { display: flex; }
   .vbar button { padding: 8px 12px; border-radius: 18px; border: 1px solid var(--border); background: rgba(23,26,33,.92);
     color: var(--text); cursor: pointer; font: inherit; }
@@ -93,7 +92,7 @@
   var current = null;
   var nextId = 1;
 
-  function proxied(u) { return WORKER + '/p?url=' + u.replace(/[%&#+]/g, function (c) { return '%' + c.charCodeAt(0).toString(16).toUpperCase(); }); }
+  function proxied(u) { return WORKER + '/p?url=' + encodeURIComponent(u); }
 
   // Input -> URL. No scheme / no dot => Google search.
   function normalize(input) {
