@@ -195,7 +195,7 @@
       else if (h === 'youtu.be') id = x.pathname.slice(1);
       if (!id || !/^[\w-]{6,20}$/.test(id)) return null;
       var t = x.searchParams.get('t');
-      return 'https://' + (alt ? 'www.youtube.com' : 'www.youtube-nocookie.com') + '/embed/' + id + '?playsinline=1&rel=0&modestbranding=1&origin=' + encodeURIComponent(location.origin) + (t && /^\d+s?$/.test(t) ? '&start=' + parseInt(t, 10) : '');
+      return 'https://' + (alt ? 'www.youtube.com' : 'www.youtube-nocookie.com') + '/embed/' + id + '?autoplay=1&rel=0' + (t && /^\d+s?$/.test(t) ? '&start=' + parseInt(t, 10) : '');
     } catch (e) { return null; }
   }
 
