@@ -56,7 +56,7 @@
   .blank p { margin: 0 0 10px; color: var(--muted); }
   .blank button { margin-right: 8px; padding: 6px 12px; border-radius: 8px; border: 1px solid var(--border);
     background: var(--tab); color: var(--text); cursor: pointer; }
-  .vbar { position: absolute; right: 12px; bottom: 12px; display: none; gap: 8px; z-index: 6; }
+  .vbar { position: absolute; right: 12px; top: 12px; display: none; gap: 8px; z-index: 6; }
   .vbar.show { display: flex; }
   .vbar button { padding: 8px 12px; border-radius: 18px; border: 1px solid var(--border); background: rgba(23,26,33,.92);
     color: var(--text); cursor: pointer; font: inherit; }
@@ -195,7 +195,7 @@
       else if (h === 'youtu.be') id = x.pathname.slice(1);
       if (!id || !/^[\w-]{6,20}$/.test(id)) return null;
       var t = x.searchParams.get('t');
-      return 'https://' + (alt ? 'www.youtube.com' : 'www.youtube-nocookie.com') + '/embed/' + id + '?autoplay=1&rel=0' + (t && /^\d+s?$/.test(t) ? '&start=' + parseInt(t, 10) : '');
+      return 'https://' + (alt ? 'www.youtube.com' : 'www.youtube-nocookie.com') + '/embed/' + id + '?playsinline=1&rel=0&modestbranding=1&origin=' + encodeURIComponent(location.origin) + (t && /^\d+s?$/.test(t) ? '&start=' + parseInt(t, 10) : '');
     } catch (e) { return null; }
   }
 
